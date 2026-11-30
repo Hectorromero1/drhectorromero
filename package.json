@@ -8,7 +8,10 @@
     "start": "node dist/index.js",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "migrate": "node dist/db/migrate.js",
-    "migrate:dev": "ts-node src/db/migrate.ts"
+    "migrate:dev": "ts-node src/db/migrate.ts",
+    "test:inbound": "npm run build && node pruebas/inbound-perdidos.js",
+    "test:contexto": "npm run build && node pruebas/contexto-contacto.js",
+    "test:conversacion": "npm run build && node -r dotenv/config pruebas/conversacion.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.36.3",

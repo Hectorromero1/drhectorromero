@@ -26,6 +26,9 @@ bot:
 business:
   name: Dr. Héctor Hugo Romero Garza — Romero Cirugía Plástica
 
+  # Alexandra contacta desde OTRO número (decisión del 21-ago-2026, `60da657`).
+  # Hasta el 30-nov aquí decía "por el mismo WhatsApp Business" y contradecía
+  # al prompt; en GHL no hay ni un mensaje suyo en este chat, así que manda el prompt.
   description: |
     Consultorio de cirugía plástica estética y reconstructiva del Dr. Héctor
     Hugo Romero Garza. Atiende campañas activas de publicidad de rejuvenecimiento
@@ -42,8 +45,9 @@ business:
     sábados 9:00am-3:00pm. Los días y horarios de las citas los da
     únicamente la asistente humana; el bot no los conoce ni los menciona
     (instrucción del consultorio, 22-oct-2026).
-    Asistente humana que recibe los casos calificados: Alexandra, por el mismo
-    WhatsApp Business del consultorio, disponible 9:00am-7:00pm. Se compromete
+    Asistente humana que recibe los casos calificados: Alexandra. Contacta a
+    la paciente desde OTRO número de teléfono, no por esta conversación de
+    WhatsApp. Disponible 9:00am-7:00pm. Se compromete
     a contactar a la paciente dentro de los primeros 30 minutos en horario
     laboral.
     Se atienden pacientes foráneas (de fuera de Monterrey/San Pedro) y de
@@ -306,7 +310,9 @@ video_resources:
 
 custom_fields:
   # Desde el 4-nov-2026 el bot vuelve a pedir la ficha larga: nombre completo,
-  # procedimiento, edad, ciudad (Domicilio), correo y cómo se enteró. Los días u
+  # procedimiento, edad, ciudad (Domicilio), correo y cómo se enteró. Desde el
+  # 30-nov-2026 el correo es opcional (a quien no tenía, el bot se lo seguía
+  # pidiendo y nunca la pasaba con Alexandra). Los días u
   # horarios NO se piden (regla del 22-oct): solo se guardan si la paciente los
   # dice por su cuenta. "Ciudad" (Q4iuXPJwWcJ1XO2L12Op) se creó en
   # una primera pasada y quedó sin usar, la reemplazó "Domicilio" — se puede
@@ -335,7 +341,7 @@ custom_fields:
       when: "Cuando la paciente diga desde qué ciudad escribe. Es uno de los datos obligatorios de Fase 3; basta con la ciudad, no pidas la dirección."
     - id: VuwBhPo6SqI76i2SA6RY
       name: Correo electrónico (paciente)
-      when: "Cuando la paciente dé su correo. Es uno de los datos obligatorios de Fase 3, se pide directo (en la valoración virtual ahí se manda el link de pago)."
+      when: "Cuando la paciente dé su correo. Se pide junto con los datos de Fase 3, pero es OPCIONAL: si no tiene o no quiere darlo, se sigue sin él y no detiene la escalación."
     - id: NbA9yxTIFCJDgha2PHSC
       name: Ocupación
       when: "Si sale de forma natural en la conversación, no la preguntes directo si no viene al caso."

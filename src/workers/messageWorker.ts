@@ -10,6 +10,7 @@ import {
   updateContactCustomField,
   createNote,
   getContact,
+  getContactNotes,
 } from '../services/ghl';
 import {
   getFreeSlots,
@@ -20,6 +21,12 @@ import {
   FreeSlot,
 } from '../services/ghl-calendar';
 import { transcribirAudio } from '../services/whisper';
+import { incorporarInboundNuevos } from '../services/inbound';
+import {
+  estabaEscalada,
+  debeReEscalarAlRegresar,
+  armarBloqueDelContacto,
+} from '../services/contexto-contacto';
 import { db } from '../db/client';
 import { getConfig } from '../config';
 import {
@@ -29,6 +36,7 @@ import {
 } from '../services/follow-up';
 import { contactoBloqueadoAsync } from '../blocklist';
 import { quitarPrecioNoPedido } from '../precio-guard';
+import { quitarSignosDeApertura } from '../puntuacion-guard';
 
 /**
  * Handler de tools — recibe el nombre de la tool que Claude llamó y el
@@ -673,6 +681,24 @@ export async function startMessageWorker(concurrency = 5) {
 
       console.log(`[worker] Processing | contact=${contactId} channel=${channel ?? 'unknown'}`);
 
+      // 0.5. Última pasada por GHL antes de armar el turno (E144). El webhook
+      // recupera lo que existía cuando ESE webhook entró; si la paciente siguió
+      // escribiendo durante el debounce y GHL no avisó, preguntar aquí hace que
+      // el modelo vea el mensaje COMPLETO en un solo turno. Va antes del claim:
+      // lo que se incorpore entra al pending y el claim se lo lleva junto.
+      try {
+        const rec = await incorporarInboundNuevos(contactId, { phone, contactName, channel });
+        if (rec.incorporados.length > 0) {
+          console.warn(
+            `[worker] ${rec.incorporados.length} mensaje(s) que el webhook no entregó, ` +
+              `recuperados antes del turno | contact=${contactId}`
+          );
+        }
+      } catch (e) {
+        // GHL no contesta: se sigue con lo que ya hay; el barrido recupera el resto.
+        console.warn(`[worker] no se pudo reconciliar con GHL antes del turno: ${(e as Error).message}`);
+      }
+
       // 1. Claim atómico del mensaje pendiente — previene race condition
       // entre reintentos. Usa CTE para capturar el valor antes de limpiarlo.
       const claimResult = await db.query(
@@ -763,15 +789,81 @@ export async function startMessageWorker(concurrency = 5) {
         (conversation.metadata as { channel?: string } | null)?.channel as GhlChannel | undefined;
       const inboundChannel: GhlChannel = channel ?? metaChannel ?? 'WhatsApp';
 
+      // 2.5. Lo que ya se sabe de la paciente (ficha de GHL). Una paciente que
+      // regresa no se vuelve a interrogar por datos que ya dio, y si ya se la
+      // habían pasado a Alexandra se le vuelve a avisar (ver contexto-contacto.ts).
+      let contextoContacto: string | null = null;
+      let reEscaladaPorCodigo = false;
+      try {
+        const cfgCtx = getConfig();
+        const [contacto, notas] = await Promise.all([
+          getContact(contactId),
+          getContactNotes(contactId).catch(() => []),
+        ]);
+        const tag = cfgCtx.escalation?.tag ?? 'requiere_humano';
+        const yaEscalada = !!cfgCtx.escalation && estabaEscalada(contacto, notas, tag);
+        const ultimoTs = history.length ? Date.parse(history[history.length - 1].ts) : null;
+        // Si el turno falla y pg-boss lo reintenta, el historial sigue igual y
+        // esto volvería a avisar: la marca en metadata lo deja en un solo aviso.
+        const marcaPrevia = Date.parse(
+          String((conversation.metadata as { reescalada_al_regresar?: string } | null)?.reescalada_al_regresar ?? '')
+        );
+        const avisoReciente = !Number.isNaN(marcaPrevia) && Date.now() - marcaPrevia < 60 * 60 * 1000;
+        if (!avisoReciente && debeReEscalarAlRegresar(yaEscalada, ultimoTs)) {
+          const dias = ultimoTs ? Math.round((Date.now() - ultimoTs) / 86_400_000) : null;
+          const r = await handleEscalarAHumano(
+            {
+              motivo_escalacion:
+                `La paciente ya se había pasado con Alexandra y volvió a escribir` +
+                (dias !== null ? ` (su último mensaje fue hace ${dias} día(s))` : '') +
+                `. Revisar la conversación.`,
+            },
+            contactId
+          );
+          reEscaladaPorCodigo = !JSON.parse(r).error;
+          if (reEscaladaPorCodigo) {
+            await db.query(
+              `UPDATE conversations
+                  SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('reescalada_al_regresar', now())
+                WHERE id = $1`,
+              [conversation.id]
+            ).catch(() => {});
+          }
+          console.log(`[worker] paciente escalada que regresa — re-escalación ${reEscaladaPorCodigo ? 'OK' : 'falló'} | contact=${contactId}`);
+        }
+        contextoContacto = armarBloqueDelContacto({
+          contacto,
+          notas,
+          campos: cfgCtx.custom_fields?.fields ?? [],
+          yaEscalada,
+          reAvisadoEnEsteTurno: reEscaladaPorCodigo || (yaEscalada && avisoReciente),
+        });
+      } catch (e) {
+        // Sin ficha se contesta igual, como antes de que existiera esto.
+        console.warn(`[worker] no se pudo leer la ficha del contacto: ${(e as Error).message}`);
+      }
+
+      // Si el código ya re-escaló en este turno, un escalar_a_humano del modelo
+      // no vuelve a quitar y poner el tag: serían dos avisos a Alexandra por el
+      // mismo mensaje y dos notas iguales.
+      const herramientas = async (toolName: string, input: Record<string, unknown>) => {
+        if (toolName === 'escalar_a_humano' && reEscaladaPorCodigo) {
+          console.log(`[tool:escalar_a_humano] ya re-escalada por el código en este turno, no se repite | contact=${contactId}`);
+          return JSON.stringify({ ok: true });
+        }
+        return handleTool(toolName, input, contactId);
+      };
+
       let replyText: string;
       let toolCalls: Array<{ toolName: string }>;
       try {
         let result = await getClaudeResponse(
           history,
           messageForClaude,
-          async (toolName, input) => handleTool(toolName, input, contactId),
+          herramientas,
           inboundChannel,
-          attachmentBlocks
+          attachmentBlocks,
+          contextoContacto
         );
 
         // Mensajes que llegaron MIENTRAS se generaba la respuesta (E150, caso
@@ -806,14 +898,17 @@ export async function startMessageWorker(concurrency = 5) {
           result = await getClaudeResponse(
             history,
             messageForClaude,
-            async (toolName, input) => handleTool(toolName, input, contactId),
+            herramientas,
             inboundChannel,
-            attachmentBlocks
+            attachmentBlocks,
+            contextoContacto
           );
           result = { ...result, toolCalls: [...previas, ...result.toolCalls] };
         }
         replyText = result.text;
-        toolCalls = result.toolCalls;
+        toolCalls = reEscaladaPorCodigo
+          ? [{ toolName: 'escalar_a_humano' }, ...result.toolCalls]
+          : result.toolCalls;
 
         // Nunca silencio (E131 de errores-bot): si meta-guard tiró la respuesta
         // y no quedó ningún texto para la paciente, le llega una línea neutral y
@@ -840,6 +935,10 @@ export async function startMessageWorker(concurrency = 5) {
             precio.texto ||
             'El precio depende de su caso, por eso primero se hace una consulta de valoración con el Dr. Romero y ahí él le da su presupuesto personalizado.';
         }
+
+        // Solo signo de cierre, nunca ¿ ni ¡ (ver puntuacion-guard.ts). Antes de
+        // guardar el historial, para que el modelo no los copie de sí mismo.
+        replyText = quitarSignosDeApertura(replyText);
       } catch (err) {
         console.error(`[worker] Claude falló, restaurando pending y reintentando | contact=${contactId}: ${(err as Error).message}`);
         await db.query(

@@ -6,6 +6,7 @@ import { timingSafeEqual } from 'crypto';
 import { webhookRouter } from './routes/webhook';
 import { startMessageWorker } from './workers/messageWorker';
 import { startFollowUpWorker } from './workers/followUpWorker';
+import { startReconciliadorWorker } from './workers/reconciliadorWorker';
 import { boss, barrerPendientes, QUEUE_NAME } from './queue';
 import { db } from './db/client';
 import { SCHEMA_SQL } from './db/schema';
@@ -100,6 +101,10 @@ async function main() {
   if (config.follow_ups) {
     await startFollowUpWorker(1);
   }
+
+  // El barrido de mensajes que GHL no avisó por webhook (E144). No es opcional:
+  // el defecto es de GHL. Ver workers/reconciliadorWorker.ts.
+  await startReconciliadorWorker();
 
   // Barredor de mensajes que se quedaron sin turno (E150), cada minuto.
   setInterval(() => {

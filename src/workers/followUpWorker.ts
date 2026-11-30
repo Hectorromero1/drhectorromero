@@ -24,6 +24,7 @@ import { findContactOpportunity, moveOpportunityToStage, sendMessage } from '../
 import { generateFollowUpMessage, extraerMensajeSeguimiento } from '../services/claude';
 import { motivoMetaComentario } from '../meta-guard';
 import { quitarPrecioNoPedido } from '../precio-guard';
+import { quitarSignosDeApertura } from '../puntuacion-guard';
 import { contactoBloqueadoAsync } from '../blocklist';
 import { getConfig } from '../config';
 import {
@@ -280,6 +281,7 @@ async function handleFollowUp(data: FollowUpJobData): Promise<void> {
     return;
   }
 
+  text = quitarSignosDeApertura(text);
   if (!text) {
     console.log(`[follow-up] mensaje quedó vacío | contact=${contactId}`);
     return;

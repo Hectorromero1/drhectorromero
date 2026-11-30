@@ -394,7 +394,9 @@ export async function getClaudeResponse(
   newMessage: string,
   toolHandler: (name: string, input: Record<string, unknown>) => Promise<string>,
   channel: GhlChannel,
-  attachments?: AttachmentBlock[]
+  attachments?: AttachmentBlock[],
+  /** Bloque <datos_del_contacto> (ver services/contexto-contacto.ts), o null. */
+  contextoContacto?: string | null
 ): Promise<ClaudeResponse> {
   const recentHistory = history.slice(-20);
 
@@ -462,6 +464,9 @@ export async function getClaudeResponse(
   ];
   if (cfgAll.calendars || cfgAll.follow_ups || cfgAll.schedule?.business_hours) {
     systemBlocks.push({ type: 'text', text: getDateContext() });
+  }
+  if (contextoContacto) {
+    systemBlocks.push({ type: 'text', text: contextoContacto });
   }
 
   const toolCalls: ToolCallResult[] = [];
