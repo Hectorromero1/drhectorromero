@@ -12,7 +12,9 @@ const {
   debeReEscalarAlRegresar,
   armarBloqueDelContacto,
   HORAS_PARA_REGRESO,
+  origenDeAnuncio,
 } = require('../dist/services/contexto-contacto');
+const { quitarPreguntaDeOrigen, yaPreguntoOrigen } = require('../dist/origen-guard');
 const { quitarSignosDeApertura } = require('../dist/puntuacion-guard');
 
 let fallos = 0;
@@ -75,6 +77,20 @@ check('pregunta con ¿', quitarSignosDeApertura('Hola, ¿cómo le ayudo?'), 'Hol
 check('combinado raro ¿¡', quitarSignosDeApertura('¿¡Qué gusto!? Cuénteme'), 'Qué gusto!? Cuénteme');
 check('¡ al inicio de línea', quitarSignosDeApertura('Listo.\n¡Gracias por escribir!'), 'Listo.\nGracias por escribir!');
 check('sin signos no cambia', quitarSignosDeApertura('Cómo le ayudo?'), 'Cómo le ayudo?');
+
+console.log('\nCómo se enteró (E243, caso real 24/11/2026)\n');
+check('anuncio de Instagram por el primer mensaje', origenDeAnuncio(null, ['*Headline:* Rejuvence Tu Rostro\n*Source URL:* https://www.instagram.com/p/abc/\n\nHola!']), 'Anuncio de Instagram');
+check('anuncio de Facebook (fb.me)', origenDeAnuncio(null, ['*Headline:* X\n*Source URL:* https://fb.me/abc\n\nHola']), 'Anuncio de Facebook');
+check('solo atribución Paid Social', origenDeAnuncio({ attributionSource: { sessionSource: 'Paid Social' } }, ['hola']), 'Anuncio de Facebook o Instagram');
+check('orgánico: no se inventa', origenDeAnuncio({ attributionSource: { sessionSource: 'Social media' } }, ['hola, quiero una cita']), null);
+const bo = armarBloqueDelContacto({ contacto: contacto({}), notas: [], campos: CAMPOS, yaEscalada: false, reAvisadoEnEsteTurno: false, avisos: ['Ya se le preguntó cómo se enteró.'] });
+check('un aviso del código basta para armar el bloque', !!bo && bo.includes('Ya se le preguntó'), true);
+check('quita la pregunta suelta', quitarPreguntaDeOrigen('Perfecto, Laura. Y cuénteme, cómo se enteró del consultorio? Por Instagram, Google, una recomendación, o de otra forma?').texto, 'Perfecto, Laura.');
+check('la quita de una lista sin romperla', quitarPreguntaDeOrigen('Me comparte su nombre, su edad, su ciudad y cómo se enteró de nosotros?').texto, 'Me comparte su nombre, su edad y su ciudad?');
+check('deja el resto del pedido de datos', quitarPreguntaDeOrigen('Me comparte su nombre completo, su edad, desde qué ciudad nos escribe y su correo? Y cuénteme también cómo se enteró de nosotros.').texto, 'Me comparte su nombre completo, su edad, desde qué ciudad nos escribe y su correo?');
+check('sin la pregunta no toca nada', quitarPreguntaDeOrigen('Me comparte su edad?').quitado, false);
+check('detecta que el bot ya preguntó', yaPreguntoOrigen([{ role: 'assistant', content: 'Y cuénteme también cómo se enteró de nosotros.' }]), true);
+check('la paciente diciendo "cómo se enteró" no cuenta', yaPreguntoOrigen([{ role: 'user', content: 'cómo se enteró mi amiga' }]), false);
 
 console.log(fallos === 0 ? '\nTodo bien.' : `\n${fallos} fallas.`);
 process.exit(fallos === 0 ? 0 : 1);
