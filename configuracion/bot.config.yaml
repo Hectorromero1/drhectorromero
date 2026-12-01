@@ -312,7 +312,9 @@ custom_fields:
   # Desde el 4-nov-2026 el bot vuelve a pedir la ficha larga: nombre completo,
   # procedimiento, edad, ciudad (Domicilio), correo y cómo se enteró. Desde el
   # 30-nov-2026 el correo es opcional (a quien no tenía, el bot se lo seguía
-  # pidiendo y nunca la pasaba con Alexandra). Los días u
+  # pidiendo y nunca la pasaba con Alexandra), y "cómo se enteró" también: a
+  # una paciente de anuncio se lo preguntó tres veces y se perdió. Si llegó de
+  # un anuncio, el código llena "Recomendado por" solo. Los días u
   # horarios NO se piden (regla del 22-oct): solo se guardan si la paciente los
   # dice por su cuenta. "Ciudad" (Q4iuXPJwWcJ1XO2L12Op) se creó en
   # una primera pasada y quedó sin usar, la reemplazó "Domicilio" — se puede
@@ -347,7 +349,7 @@ custom_fields:
       when: "Si sale de forma natural en la conversación, no la preguntes directo si no viene al caso."
     - id: 4GrjkJghJibn3GAXvqDy
       name: Recomendado por
-      when: "Cuando la paciente diga cómo se enteró del consultorio (si fue red social, especifica cuál). Es uno de los datos obligatorios de Fase 3, se pide directo."
+      when: "Cuando la paciente diga cómo se enteró del consultorio (si fue red social, especifica cuál). Se pide UNA vez en el mensaje de Fase 3 y es OPCIONAL: nunca se repite ni detiene la escalación. Si la paciente llegó de un anuncio, el sistema lo llena solo y no se pregunta."
     - id: zBaLsSgeJWt8iiwx5A9f
       name: Preferencia de horario y días
       when: "Solo si la paciente dice por su cuenta qué días u horarios le acomodan (nunca se lo preguntes). Guarda exactamente lo que diga, aunque sea vago o la fecha no exista, sin cuestionarlo ni pedir que lo confirme. Nunca detiene la escalación."

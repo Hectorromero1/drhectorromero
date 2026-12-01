@@ -61,6 +61,31 @@ export function debeReEscalarAlRegresar(
 }
 
 /**
+ * De qué anuncio llegó la paciente, si llegó de uno. Null si no hay señal.
+ *
+ * Por qué existe (caso real, 24/11/2026): una paciente de anuncio de Instagram
+ * dio nombre, edad, ciudad y correo, y el bot le preguntó tres veces "cómo se
+ * enteró". Contestó "Porque tanta insistencia en eso", luego "ya no me dieron
+ * ganas de ir con el Dr.", y como el dato era requisito para escalar, nunca se
+ * la pasó a Alexandra. El dato ya estaba en el primer mensaje: GHL lo trae con
+ * "*Headline:*" y "*Source URL:*", y en la atribución del contacto. Lo que el
+ * código ya sabe no se le pregunta a la paciente.
+ */
+export function origenDeAnuncio(
+  contacto: Pick<ContactoGhl, 'attributionSource'> | null,
+  textosDeLaPaciente: string[]
+): string | null {
+  const conAnuncio = textosDeLaPaciente.find((t) => /\*Headline:\*|\*Source URL:\*/i.test(t));
+  const attr = contacto?.attributionSource;
+  const pagado = attr?.sessionSource === 'Paid Social' || !!attr?.adId;
+  if (!conAnuncio && !pagado) return null;
+  const url = `${conAnuncio ?? ''} ${attr?.url ?? ''}`;
+  if (/instagram\.com/i.test(url)) return 'Anuncio de Instagram';
+  if (/fb\.me|facebook\.com/i.test(url)) return 'Anuncio de Facebook';
+  return 'Anuncio de Facebook o Instagram';
+}
+
+/**
  * Arma el bloque <datos_del_contacto> para el system prompt. Devuelve null si
  * no hay nada que decir (contacto nuevo sin datos), para no gastar tokens.
  */
@@ -70,8 +95,10 @@ export function armarBloqueDelContacto(args: {
   campos: CampoConfigurado[];
   yaEscalada: boolean;
   reAvisadoEnEsteTurno: boolean;
+  /** Indicaciones que el código ya decidió (ej. no volver a preguntar algo). */
+  avisos?: string[];
 }): string | null {
-  const { contacto, notas, campos, yaEscalada, reAvisadoEnEsteTurno } = args;
+  const { contacto, notas, campos, yaEscalada, reAvisadoEnEsteTurno, avisos = [] } = args;
   const valores = new Map<string, string>();
   for (const f of contacto?.customFields ?? []) {
     const v = valorDeCampo(f.value);
@@ -82,7 +109,9 @@ export function armarBloqueDelContacto(args: {
   for (const c of campos) {
     if (CAMPOS_INTERNOS.has(c.name)) continue;
     const v = valores.get(c.id);
-    if (v) lineas.push(`- ${c.name}: ${v.slice(0, 200)}`);
+    if (!v) continue;
+    const nota = c.name === 'Recomendado por' ? ' (ya lo sabemos: no le preguntes cómo se enteró)' : '';
+    lineas.push(`- ${c.name}: ${v.slice(0, 200)}${nota}`);
   }
   const tieneCorreoEnCampo = lineas.some((l) => /correo/i.test(l));
   const email = valorDeCampo(contacto?.email);
@@ -96,7 +125,7 @@ export function armarBloqueDelContacto(args: {
     .slice(0, 3)
     .map((n) => `- ${(n.dateAdded ?? '').slice(0, 10)}: ${valorDeCampo(n.body).slice(0, 300)}`);
 
-  if (lineas.length === 0 && notasEquipo.length === 0 && !yaEscalada) return null;
+  if (lineas.length === 0 && notasEquipo.length === 0 && !yaEscalada && avisos.length === 0) return null;
 
   let out =
     `<datos_del_contacto>\n` +
@@ -104,6 +133,7 @@ export function armarBloqueDelContacto(args: {
     `Cuenta como capturado: no se lo vuelvas a pedir ni a confirmar.\n`;
   if (lineas.length) out += `${lineas.join('\n')}\n`;
   if (notasEquipo.length) out += `Notas que dejó el equipo:\n${notasEquipo.join('\n')}\n`;
+  for (const a of avisos) out += `${a}\n`;
   if (yaEscalada) {
     out += reAvisadoEnEsteTurno
       ? `Ya se había pasado con Alexandra antes, y el sistema YA le volvió a avisar en este turno que la paciente regresó. ` +

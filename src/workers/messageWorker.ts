@@ -26,6 +26,8 @@ import {
   estabaEscalada,
   debeReEscalarAlRegresar,
   armarBloqueDelContacto,
+  origenDeAnuncio,
+  valorDeCampo,
 } from '../services/contexto-contacto';
 import { db } from '../db/client';
 import { getConfig } from '../config';
@@ -37,6 +39,7 @@ import {
 import { contactoBloqueadoAsync } from '../blocklist';
 import { quitarPrecioNoPedido } from '../precio-guard';
 import { quitarSignosDeApertura } from '../puntuacion-guard';
+import { yaPreguntoOrigen, quitarPreguntaDeOrigen } from '../origen-guard';
 
 /**
  * Handler de tools — recibe el nombre de la tool que Claude llamó y el
@@ -794,6 +797,9 @@ export async function startMessageWorker(concurrency = 5) {
       // habían pasado a Alexandra se le vuelve a avisar (ver contexto-contacto.ts).
       let contextoContacto: string | null = null;
       let reEscaladaPorCodigo = false;
+      // "Cómo se enteró" no se pregunta si ya se sabe o si ya se preguntó (origen-guard.ts).
+      let origenSabido = false;
+      const origenPreguntado = yaPreguntoOrigen(history);
       try {
         const cfgCtx = getConfig();
         const [contacto, notas] = await Promise.all([
@@ -831,12 +837,38 @@ export async function startMessageWorker(concurrency = 5) {
           }
           console.log(`[worker] paciente escalada que regresa — re-escalación ${reEscaladaPorCodigo ? 'OK' : 'falló'} | contact=${contactId}`);
         }
+        // Si llegó de un anuncio, "cómo se enteró" ya se sabe: se guarda en su
+        // ficha y le llega al modelo como dato capturado, así no se lo pregunta.
+        const campoOrigen = (cfgCtx.custom_fields?.fields ?? []).find((f) => f.name === 'Recomendado por');
+        if (contacto && campoOrigen) {
+          const yaTieneOrigen = (contacto.customFields ?? []).some(
+            (f) => f.id === campoOrigen.id && valorDeCampo(f.value)
+          );
+          const origen = yaTieneOrigen
+            ? null
+            : origenDeAnuncio(contacto, [
+                ...history.filter((m) => m.role === 'user').map((m) => m.content),
+                messageForClaude,
+              ]);
+          origenSabido = yaTieneOrigen || !!origen;
+          if (origen) {
+            contacto.customFields = [...(contacto.customFields ?? []), { id: campoOrigen.id, value: origen }];
+            await updateContactCustomField(contactId, campoOrigen.id, origen).catch((e) =>
+              console.warn(`[worker] no se pudo guardar el origen de anuncio: ${(e as Error).message}`)
+            );
+            console.log(`[worker] origen de anuncio guardado (${origen}) | contact=${contactId}`);
+          }
+        }
         contextoContacto = armarBloqueDelContacto({
           contacto,
           notas,
           campos: cfgCtx.custom_fields?.fields ?? [],
           yaEscalada,
           reAvisadoEnEsteTurno: reEscaladaPorCodigo || (yaEscalada && avisoReciente),
+          avisos:
+            origenPreguntado && !origenSabido
+              ? ['Ya se le preguntó cómo se enteró del consultorio: no se lo vuelvas a preguntar. Es opcional; si ya tienes los cuatro datos obligatorios, escala en este turno.']
+              : [],
         });
       } catch (e) {
         // Sin ficha se contesta igual, como antes de que existiera esto.
@@ -934,6 +966,30 @@ export async function startMessageWorker(concurrency = 5) {
           replyText =
             precio.texto ||
             'El precio depende de su caso, por eso primero se hace una consulta de valoración con el Dr. Romero y ahí él le da su presupuesto personalizado.';
+        }
+
+        if (origenSabido || origenPreguntado) {
+          const origen = quitarPreguntaDeOrigen(replyText);
+          if (origen.quitado) {
+            console.warn(`[origen-guard] se quitó "cómo se enteró" (${origenSabido ? 'ya se sabe' : 'ya se preguntó'}) | contact=${contactId}`);
+            replyText = origen.texto;
+            // Si lo único que le preguntaba era eso ("Perfecto, Laura. Y cómo se
+            // enteró?"), lo que faltaba era escalar: la paciente ya dio lo demás.
+            const sinPregunta = !replyText.includes('?');
+            const escalo = toolCalls.some((t) => t.toolName === 'escalar_a_humano');
+            if (sinPregunta && !escalo) {
+              await handleTool(
+                'escalar_a_humano',
+                { motivo_escalacion: 'La paciente ya dio sus datos (solo faltaba cómo se enteró, que es opcional).' },
+                contactId
+              ).catch(() => {});
+              toolCalls = [...toolCalls, { toolName: 'escalar_a_humano' }];
+            }
+            if (sinPregunta && !escalo) {
+              replyText =
+                `${replyText} Muchas gracias, ya tengo sus datos 😊 Alexandra, asistente del Dr. Romero, la va a contactar desde otro número para coordinar su consulta.`.trim();
+            }
+          }
         }
 
         // Solo signo de cierre, nunca ¿ ni ¡ (ver puntuacion-guard.ts). Antes de

@@ -70,6 +70,8 @@ export interface ContactoGhl {
   email?: string;
   tags?: string[];
   customFields?: Array<{ id: string; value?: unknown }>;
+  /** Primer origen que GHL registró (en anuncios de Meta: sessionSource "Paid Social"). */
+  attributionSource?: { sessionSource?: string; adId?: string | null; url?: string | null } | null;
 }
 
 export async function getContact(contactId: string): Promise<ContactoGhl | null> {
