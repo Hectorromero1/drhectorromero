@@ -687,8 +687,27 @@ export function extraerMensajeSeguimiento(raw: string): string | null {
  * El prompt ya lo prohíbe, pero esto es el cinturón de seguridad: sea cual
  * sea el modelo o el turno, al contacto le llega el formato correcto.
  */
-export function normalizeWhatsAppFormat(text: string): string {
+/**
+ * La marca del aparato de la tecnología termomecánica no se dice (igual que en
+ * los anuncios). El prompt lo prohíbe, pero el modelo repite la palabra que
+ * escribió la paciente ("el Tixel no corrige la flacidez") en 3 de 8 pruebas.
+ */
+export function quitarMarcaAparato(text: string): string {
+  const T = 'tecnología termomecánica';
   return text
+    .replace(/\s*\(\s*tixel\s*\)/gi, '')
+    .replace(/\b(el|del|al)\s+tixel\b(\s*,?\s*(o|es una|que es una)\s+(la\s+)?tecnología termomecánica(\s+como la llamamos aquí)?\s*,?)?/gi,
+      (_m, art: string, dup?: string) => {
+        const base = { el: 'la', del: 'de la', al: 'a la' }[art.toLowerCase() as 'el' | 'del' | 'al'];
+        const out = `${base} ${T}`;
+        const conMayus = art[0] === art[0].toUpperCase() ? out[0].toUpperCase() + out.slice(1) : out;
+        return dup && /es una/i.test(dup) ? `${conMayus} es una tecnología${dup.match(/\s*$/)![0]}` : conMayus + (dup?.match(/\s*$/)?.[0] ?? '');
+      })
+    .replace(/\btixel\b/gi, (m: string) => (m[0] === 'T' ? `La ${T}` : T));
+}
+
+export function normalizeWhatsAppFormat(text: string): string {
+  return quitarMarcaAparato(text)
     // **negrita** → *negrita* (WhatsApp usa un solo asterisco)
     .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '*$1*')
     // ### Encabezados de markdown: no existen en WhatsApp

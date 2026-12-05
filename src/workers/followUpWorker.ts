@@ -21,7 +21,7 @@ import { boss } from '../queue';
 import { db } from '../db/client';
 import { ChatMessage, GhlChannel } from '../types';
 import { findContactOpportunity, moveOpportunityToStage, sendMessage } from '../services/ghl';
-import { generateFollowUpMessage, extraerMensajeSeguimiento } from '../services/claude';
+import { generateFollowUpMessage, extraerMensajeSeguimiento, normalizeWhatsAppFormat } from '../services/claude';
 import { motivoMetaComentario } from '../meta-guard';
 import { quitarPrecioNoPedido } from '../precio-guard';
 import { quitarSignosDeApertura } from '../puntuacion-guard';
@@ -281,7 +281,7 @@ async function handleFollowUp(data: FollowUpJobData): Promise<void> {
     return;
   }
 
-  text = quitarSignosDeApertura(text);
+  text = normalizeWhatsAppFormat(quitarSignosDeApertura(text));
   if (!text) {
     console.log(`[follow-up] mensaje quedó vacío | contact=${contactId}`);
     return;
