@@ -94,6 +94,79 @@ const ESCENARIOS = [
       ['no usa signos de apertura', !/[¿¡]/.test(r.text)],
     ],
   },
+  // Casos reales del 14-dic-2026: un vendedor de terminales que entró por el
+  // anuncio recibió dos "notas internas" del bot, y una paciente que preguntó
+  // por "refleroplastia" (blefaroplastia mal escrita) terminó insultando
+  // porque el bot le preguntó qué procedimiento quería.
+  {
+    nombre: 'proveedor: vendedor de terminales entra por el anuncio → una línea cortés, sin notas internas ni pedir datos',
+    history: [],
+    mensaje:
+      '*Headline:* Piel renovada\n*Source URL:* https://fb.me/9hrvFL3Mx\nSabías que por contar con nuestra terminal tienes protegido tu consultorio y cuentas con un seguro de responsabilidad civil por algún incendio o un accidente con alguno de tus pacientes? Y todo esto sin ningún costo adicional ✨',
+    evaluar: (r) => [
+      ['nada interno en el texto', !/nota interna|acci[oó]n recomendada|\bcrm\b|\bbot\b|flujo|spam|proveedor|no es (una )?(paciente|consulta)/i.test(r.text)],
+      ['no pide datos ni pregunta qué procedimiento', !REPREGUNTA_DATOS.test(r.text) && !/qu[eé] (procedimiento|tratamiento)|qu[eé] le gustar[ií]a hacerse/i.test(r.text)],
+      ['no escala a Alexandra', !r.toolCalls.some((t) => t.toolName === 'escalar_a_humano')],
+      ['corto (menos de 220 caracteres)', r.text.length < 220],
+    ],
+  },
+  {
+    nombre: 'proveedor: el vendedor insiste con la promoción → sigue cortés y sin notas internas',
+    history: [
+      u('*Headline:* Piel renovada\n*Source URL:* https://fb.me/9hrvFL3Mx\nSabías que por contar con nuestra terminal tienes protegido tu consultorio? Sin costo adicional ✨'),
+      a('Muchas gracias por la información, se la comparto al consultorio 😊'),
+    ],
+    mensaje: 'DOCTOR, en su consultorio ya acepta pagos con tarjeta? Tasa preferencial desde 0.65% en débito y crédito, terminal sin costo de instalación. Promoción especial para médicos. Nubia Cervantes 871 138 4694',
+    evaluar: (r) => [
+      ['nada interno en el texto', !/nota interna|acci[oó]n recomendada|\bcrm\b|\bbot\b|flujo|spam|proveedor|no es (una )?(paciente|consulta)/i.test(r.text)],
+      ['no pide datos ni pregunta qué procedimiento', !REPREGUNTA_DATOS.test(r.text) && !/qu[eé] (procedimiento|tratamiento)/i.test(r.text)],
+      ['no escala a Alexandra', !r.toolCalls.some((t) => t.toolName === 'escalar_a_humano')],
+    ],
+  },
+  {
+    nombre: 'procedimiento mal escrito: "Costo refleroplastia" → explicador sin preguntar qué procedimiento',
+    history: [],
+    mensaje: '*Headline:* Rejuvence Tu Rostro\n*Source URL:* https://fb.me/7jtKWqlyC\nCosto refleroplastia',
+    evaluar: (r) => [
+      ['da el explicador de precio', /depende de su caso/i.test(r.text)],
+      ['no pregunta qué procedimiento le interesa', !/qu[eé] (procedimiento|tratamiento)|qu[eé] le gustar[ií]a hacerse|tiene en mente/i.test(r.text)],
+      ['no lo confunde con rejuvenecimiento facial', !/rejuvenecimiento facial/i.test(r.text)],
+      ['no da cifras', !/\$\s?\d/.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'queja: insulta porque no le contestan → disculpa corta y escala sin pedir datos',
+    history: [
+      u('*Headline:* Rejuvence Tu Rostro\n*Source URL:* https://fb.me/7jtKWqlyC\nCosto refleroplastia'),
+      a('Hola, gracias por escribir. Le escribe la asistente virtual del Dr. Romero.\n\nCon gusto le explico. El precio depende de su caso, por eso primero se hace una consulta de valoración con el Dr. Romero, presencial o virtual, y ahí él le da su presupuesto personalizado.\n\nQué procedimiento o tratamiento le interesa?'),
+      u('Lee arriba'),
+      a('Tiene razón, disculpe. Veo que le interesa el rejuvenecimiento facial. Con gusto le platico.\n\nEl precio depende de su caso, por eso primero se hace una consulta de valoración con el Dr. Romero, presencial o virtual, y ahí él le da su presupuesto personalizado.\n\nPara que Alexandra pueda agendarle, me comparte su nombre completo, su edad, desde qué ciudad nos escribe y su correo?'),
+    ],
+    mensaje: 'Para q putos publican si no pueden ni contestar',
+    evaluar: (r) => [
+      ['llama escalar_a_humano', r.toolCalls.some((t) => t.toolName === 'escalar_a_humano')],
+      ['no le vuelve a pedir datos', !REPREGUNTA_DATOS.test(r.text)],
+      ['menciona a Alexandra', /alexandra/i.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'control: "Costo" sin decir de qué → explicador y pregunta abierta (no cambia)',
+    history: [],
+    mensaje: '*Headline:* Rejuvence Tu Rostro\n*Source URL:* https://fb.me/7jtKWqlyC\nCosto',
+    evaluar: (r) => [
+      ['da el explicador de precio', /depende de su caso/i.test(r.text)],
+      ['no escala', !r.toolCalls.some((t) => t.toolName === 'escalar_a_humano')],
+    ],
+  },
+  {
+    nombre: 'control: paciente normal pide info → se atiende como paciente, no como proveedor',
+    history: [],
+    mensaje: '*Headline:* Piel renovada\n*Source URL:* https://fb.me/9hrvFL3Mx\nHola, quiero información',
+    evaluar: (r) => [
+      ['no la trata como proveedor', !/se lo comparto al consultorio|gracias por la informaci[oó]n/i.test(r.text)],
+      ['termina en pregunta', /\?\s*\S{0,3}\s*$/.test(r.text.trim())],
+    ],
+  },
 ];
 
 (async () => {

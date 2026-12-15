@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ChatMessage, GhlChannel } from '../types';
 import { buildSystemPrompt } from '../prompts/system';
 import { getConfig, BotConfig } from '../config';
-import { motivoMetaComentario } from '../meta-guard';
+import { motivoMetaComentario, revisarMetaComentario } from '../meta-guard';
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -522,8 +522,12 @@ export async function getClaudeResponse(
     // hablarle a la paciente. Ese texto no reemplaza al último que sí era para
     // ella; si nunca hubo uno, la respuesta queda vacía y no se manda nada.
     if (turnText) {
-      const motivo = motivoMetaComentario(turnText);
-      if (motivo) {
+      const revision = revisarMetaComentario(turnText);
+      const motivo = revision.recortado ? null : revision.motivo;
+      if (revision.recortado) {
+        console.warn(`[meta-guard] nota interna recortada (${revision.motivo}) | texto=${JSON.stringify(turnText.slice(0, 300))}`);
+        finalText = revision.texto;
+      } else if (motivo) {
         console.warn(`[meta-guard] respuesta descartada (${motivo}) | texto=${JSON.stringify(turnText.slice(0, 300))}`);
         descartado = true;
       } else {

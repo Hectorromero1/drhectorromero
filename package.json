@@ -11,6 +11,7 @@
     "migrate:dev": "ts-node src/db/migrate.ts",
     "test:inbound": "npm run build && node pruebas/inbound-perdidos.js",
     "test:contexto": "npm run build && node pruebas/contexto-contacto.js",
+    "test:meta-guard": "npm run build && node pruebas/meta-guard.js",
     "test:conversacion": "npm run build && node -r dotenv/config pruebas/conversacion.js"
   },
   "dependencies": {
