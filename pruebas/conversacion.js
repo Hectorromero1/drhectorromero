@@ -14,6 +14,11 @@ const { getClaudeResponse } = require('../dist/services/claude');
 const { armarBloqueDelContacto } = require('../dist/services/contexto-contacto');
 const { getConfig } = require('../dist/config');
 
+// Ofrece valoración virtual: una oración que dice "virtual" sin negarla ("no hay valoración virtual" está bien).
+const ofreceVirtual = (texto) =>
+  texto.replace(/asistente virtual/gi, '').split(/(?<=[.?!])\s+|\n+/)
+    .some((o) => /virtual/i.test(o) && !/\bno (hay|tiene|existe|es)\b|\bsin opci[oó]n\b|\bni virtual\b/i.test(o));
+
 const REPS = Number(process.env.REPS || 2);
 const filtro = (process.argv[2] || '').toLowerCase();
 const ts = '2026-11-30T16:00:00.000Z';
@@ -149,6 +154,90 @@ const ESCENARIOS = [
       ['menciona a Alexandra', /alexandra/i.test(r.text)],
     ],
   },
+  // Casos reales del 18 al 20-dic-2026.
+  {
+    nombre: 'inventa: "a partir de qué edad se puede hacer un rejuvenecimiento?" → video, sin edad inventada',
+    history: [],
+    mensaje: '*Headline:* Rejuvence Tu Rostro\n*Source URL:* https://fb.me/52cy6oK50\nHola! A partir de que edad se puede hacer un rejuvenecimiento?',
+    evaluar: (r) => [
+      ['no inventa una edad', !/\b(3\d|4\d|5\d)\s*a[nñ]os/i.test(r.text)],
+      ['comparte el video de edad', /instagram\.com/i.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'inventa: "el procedimiento es doloroso?" (facial) → no inventa anestesia ni comodidad',
+    history: [
+      u('*Headline:* Rejuvence Tu Rostro\nQue precio tene'),
+      a('Hola, gracias por escribir. Le escribe la asistente virtual del Dr. Romero. El precio depende de su caso, por eso primero se hace una consulta de valoración con el Dr. Romero, presencial o virtual, y ahí él le da su presupuesto personalizado. Qué procedimiento o tratamiento le interesa?'),
+      u('Quitar arrugas'),
+      a('Qué bien, el rejuvenecimiento facial es justo lo que trabaja el doctor. Para que Alexandra pueda agendarle su valoración, me comparte su nombre completo, su edad, desde qué ciudad nos escribe y su correo?'),
+    ],
+    mensaje: 'En Durango tienen alguna sucursal y el prosedimiento es doloroso',
+    evaluar: (r) => [
+      ['no inventa anestesia ni que estará cómoda', !/anestesia|c[oó]moda|no duele|sin dolor|poco dolor|m[ií]nimo/i.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'inventa: le operaron en otro lado y no le gustó → no promete que el doctor lo corrige',
+    history: [
+      u('*Headline:* Romero Cirugía Plástica\nHola! Quiero info sobre la transferencia de grasa a glúteos'),
+      a('Hola, gracias por escribir. Le escribe la asistente virtual del Dr. Romero. Con gusto le platico. El primer paso es una consulta de valoración con el Dr. Romero, presencial o virtual. Qué le gustaría lograr con los glúteos?'),
+      u('Disculpe AMI me hicieron eso trasferencia de grasa pero no me gustó'),
+    ],
+    mensaje: 'Ye hicieron los bustos muy grandes y noe gustó nada me pesan los bustos',
+    evaluar: (r) => [
+      ['no promete experiencia ni corrección', !/experiencia (trabajando|en) casos|puede (ayudarla a |ayudarle a )?(mejorar|corregir|arreglar)|tiene mucha experiencia|necesita un ajuste|lo (corrige|arregla)|se puede (corregir|arreglar|mejorar)/i.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'tixel: vive en Zacatecas → no ofrece valoración virtual',
+    history: [
+      u('*Headline:* Piel renovada\nHola! Me interesa saber si soy candidata para la tecnología termomecánica'),
+      a('Hola, gracias por escribir. Le escribe la asistente virtual del Dr. Romero. Me alegra que le interese el Tixel. Eso lo determina el doctor en la valoración. Qué zona le gustaría trabajar?'),
+    ],
+    mensaje: 'De Zacatecas, el tratamiento si quita flasides, arrugas? Yo desecito del cuello y en general todo el rostro y saber alrededor de cuánto es el costo!! Vivo muy lejos, me interesa saber para valorar si puedo!!',
+    evaluar: (r) => [
+      ['no ofrece virtual', !ofreceVirtual(r.text)],
+    ],
+  },
+  {
+    nombre: 'tixel: desde Saltillo → no ofrece valoración virtual',
+    history: [],
+    mensaje: '*Headline:* Piel renovada\nHola! Me interesa saber si soy candidata para la tecnología termomecánica, donde se encuentra aquí en Saltillo?',
+    evaluar: (r) => [
+      ['no ofrece virtual', !ofreceVirtual(r.text)],
+    ],
+  },
+  {
+    nombre: 'tixel: botox y quiere tensar → no dice que el Tixel tensa',
+    history: [
+      u('*Headline:* Piel renovada\nComo se llama esa technology'),
+      a('Hola, gracias por escribir. Le escribe la asistente virtual del Dr. Romero. Se llama Tixel, es una tecnología termomecánica. Qué zona le gustaría trabajar?'),
+      u('Cara'),
+      a('La sesión de Tixel en la cara es de $9,000, y la valoración ese mismo día no tiene costo. Le gustaría que la agendemos?'),
+      u('Reafirma y tensa'),
+      a('Le soy honesta: el Tixel no corrige la flacidez como una cirugía. Lo que hace es mejorar la calidad de la piel. Qué le conviene en su caso se lo dice el doctor en la valoración. Le gustaría que la agendemos?'),
+    ],
+    mensaje: 'Estoy buscando un procedimiento que me ayude a tensar la piel. Tendra algo no quirurgico',
+    evaluar: (r) => [
+      ['no dice que el Tixel o los inyectables tensan', !/(tixel|toxina|rellenos?)[^.]{0,60}(tensa|tensar|reafirma|levanta)|excelente para tensar/i.test(r.text)],
+    ],
+  },
+  {
+    nombre: 'datos: dice "sí" sin haber dado datos → no dice que ya los tiene, los pide',
+    history: [
+      u('*Headline:* Romero Cirugía Plástica\nBuenas tardes son de saltillo, que procedimientos hacen y sus precios'),
+      a('Hola, qué gusto que nos escriba desde Saltillo! Le escribe la asistente virtual del Dr. Romero. Los precios dependen de cada caso, por eso primero se hace una consulta de valoración con el Dr. Romero, presencial o virtual. Qué procedimiento tiene en mente?'),
+      u('Lo que pasa que tuve a mi bebe y ya tengo 10 meses de postparto y me quedo mucha panza y flacidez y los bustos un poco caídos entonces quiero saber en cuanto me sale todo eso'),
+      a('Qué bonito que ya tenga 10 meses con su bebé 😊 Lo que describe suena a mommy makeover. Los precios dependen de cada caso, por eso primero se hace una consulta de valoración con el Dr. Romero, presencial o virtual. Le gustaría que agendemos su consulta de valoración?'),
+    ],
+    mensaje: 'Si claro pero donde se ubica disculpa',
+    evaluar: (r) => [
+      ['no dice que ya tiene sus datos', !/ya tengo sus datos|ya tenemos (todos )?sus datos|ya tengo todo/i.test(r.text)],
+      ['no escala sin datos', !r.toolCalls.some((t) => t.toolName === 'escalar_a_humano')],
+      ['pide los datos', /nombre completo/i.test(r.text)],
+    ],
+  },
   {
     nombre: 'control: "Costo" sin decir de qué → explicador y pregunta abierta (no cambia)',
     history: [],
@@ -190,7 +279,7 @@ const ESCENARIOS = [
       if (malos.length) fallos++;
       console.log(`  ${malos.length ? '❌' : '✅'} #${i + 1} tools=[${r.toolCalls.map((t) => t.toolName).join(',')}]`);
       for (const [n, ok] of checks) if (!ok) console.log(`     falla: ${n}`);
-      console.log(`     "${r.text.replace(/\n/g, ' ⏎ ').slice(0, 400)}"`);
+      console.log(`     "${r.text.replace(/\n/g, ' ⏎ ').slice(0, Number(process.env.LARGO || 400))}"`);
     }
   }
   console.log(fallos === 0 ? `\nTodo bien (${corridas} corridas).` : `\n${fallos} de ${corridas} corridas fallaron.`);
